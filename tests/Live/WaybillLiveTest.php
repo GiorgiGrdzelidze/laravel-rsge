@@ -342,6 +342,79 @@ final class WaybillLiveTest extends TestCase
     }
 
     #[Test]
+    public function an_active_internal_waybill_is_corrected_line_by_line_and_stays_active(): void
+    {
+        $this->writesAllowed();
+
+        $internal = fn (array $goods, int $id = 0, bool $active = false, ?\DateTimeInterface $begins = null): WaybillDraft => new WaybillDraft(
+            type: WaybillType::Internal,
+            goods: $goods,
+            buyerTin: $this->sellerTin,
+            startAddress: 'თბილისი, ტესტის 1',
+            endAddress: 'თბილისი, ტესტის 2',
+            transportType: TransportType::Road,
+            driverTin: $this->sellerTin,
+            driverName: 'სატესტო მძღოლი',
+            carNumber: 'AA123AA',
+            beginDate: $begins,
+            comment: 'laravel-rsge live test: correction',
+            id: $id,
+            active: $active,
+        );
+        $shown = fn (int $id): array => array_map(
+            static fn ($line): array => [$line->name, (float) $line->quantity, (float) $line->amount],
+            $this->service->get($id)->goods,
+        );
+
+        $id = $this->save($internal([
+            new GoodsLine(name: 'ფანქარი HB (laravel-rsge test)', quantity: 2, price: 1.5, amount: 3, barCode: '02345678'),
+            new GoodsLine(name: 'აკრილის საღებავი 75მლ (laravel-rsge test)', quantity: 1, price: 9.95, amount: 9.95, barCode: 'MSCH7501'),
+        ]));
+        $number = $this->service->activate($id);
+        $before = $this->service->get($id);
+        $this->assertSame(WaybillStatus::Active, $before->status());
+        [$pencil, $paint] = [$before->goods[0]->id, $before->goods[1]->id];
+
+        // more of one line arrived than the waybill says, and a product it does not name at all
+        $saved = $this->service->save($internal([
+            new GoodsLine(name: 'ფანქარი HB (laravel-rsge test)', quantity: 6, price: 1.5, amount: 9, barCode: '02345678', id: $pencil),
+            new GoodsLine(name: 'აკრილის საღებავი 75მლ (laravel-rsge test)', quantity: 1, price: 9.95, amount: 9.95, barCode: 'MSCH7501', id: $paint),
+            new GoodsLine(name: 'ფუნჯი 8 (laravel-rsge test)', quantity: 3, price: 2, amount: 6, barCode: 'BR0008'),
+        ], $id, true, $before->beginsAt));
+        $this->assertSame($id, $saved->id);
+        $after = $this->service->get($id);
+        $this->assertSame([WaybillStatus::Active, $number], [$after->status(), $after->number]);
+        $this->assertEqualsCanonicalizing([
+            ['ფანქარი HB (laravel-rsge test)', 6.0, 9.0],
+            ['აკრილის საღებავი 75მლ (laravel-rsge test)', 1.0, 9.95],
+            ['ფუნჯი 8 (laravel-rsge test)', 3.0, 6.0],
+        ], $shown($id));
+        $this->assertSame(24.95, (float) $after->fullAmount);
+        $brush = collect($after->goods)->first(fn ($line): bool => ! in_array($line->id, [$pencil, $paint], true))->id;
+
+        // less of one line arrived, and one line did not arrive at all
+        $this->service->save($internal([
+            new GoodsLine(name: 'ფანქარი HB (laravel-rsge test)', quantity: 4, price: 1.5, amount: 6, barCode: '02345678', id: $pencil),
+            new GoodsLine(name: 'აკრილის საღებავი 75მლ (laravel-rsge test)', quantity: 1, price: 9.95, amount: 9.95, barCode: 'MSCH7501', id: $paint),
+            new GoodsLine(name: 'ფუნჯი 8 (laravel-rsge test)', quantity: 3, price: 2, amount: 6, barCode: 'BR0008', id: $brush, remove: true),
+        ], $id, true, $before->beginsAt));
+        $last = $this->service->get($id);
+        $this->assertSame([WaybillStatus::Active, $number], [$last->status(), $last->number]);
+        $this->assertEqualsCanonicalizing([
+            ['ფანქარი HB (laravel-rsge test)', 4.0, 6.0],
+            ['აკრილის საღებავი 75მლ (laravel-rsge test)', 1.0, 9.95],
+        ], $shown($id));
+        $this->assertEquals([$before->beginsAt, $before->activatedAt, $before->serviceUserId], [$last->beginsAt, $last->activatedAt, $last->serviceUserId]);
+        $this->assertSame(15.95, (float) $last->fullAmount);
+        $this->assertNotEmpty($last->raw['CORRECTION_DATE'] ?? null);
+        $this->assertEmpty($before->raw['CORRECTION_DATE'] ?? null);
+
+        // a corrected waybill is closed like any other
+        $this->service->close($id);
+        $this->assertSame(WaybillStatus::Closed, $this->service->get($id)->status());
+    }
+
+    #[Test]
     public function rs_ge_refuses_what_its_rules_forbid_with_the_codes_the_package_names(): void
     {
         $this->writesAllowed();

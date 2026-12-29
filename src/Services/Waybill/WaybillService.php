@@ -240,7 +240,7 @@ final class WaybillService implements Service
     // ------------------------------------------------------------------
 
     /**
-     * Save a new waybill, or change a saved one. A saved waybill has no number yet and
+     * Save a new waybill, change a saved one, or correct an activated one (WaybillDraft::$active). A saved waybill has no number yet and
      * can still be deleted; activate() makes it official.
      *
      * @param  ?int  $sellerUnId  The seller's un_id; looked up once with chek_service_user when left out.

@@ -44,7 +44,7 @@ composer require giorgigrdzelidze/laravel-rsge
 The waybill service is in the 1.1 pre-releases; Composer installs one only when it is asked for by name:
 
 ```bash
-composer require giorgigrdzelidze/laravel-rsge:1.1.0-beta.4
+composer require giorgigrdzelidze/laravel-rsge:1.1.0-beta.5
 ```
 
 Publish the config file (optional):
@@ -144,6 +144,35 @@ $waybills->close($saved->id);
 // or: $waybills->cancel($saved->id, 'შეცდომით გამოიწერა');
 // a waybill that is only saved: $waybills->delete($saved->id);
 ```
+
+An activated waybill whose goods turned out different is corrected, before it is closed, by saving it again with its id, the ids of its lines and `active: true`. It stays active under the same number, and rs.ge records the moment in `CORRECTION_DATE`:
+
+```php
+$known = $waybills->get($id);             // an active waybill
+
+$waybills->save(new WaybillDraft(
+    type: WaybillType::Internal,
+    goods: [
+        // a line that stays, with its new quantity
+        new GoodsLine(name: 'ფანქარი HB', quantity: 6, price: 1.5, amount: 9, barCode: '02345678', id: $known->goods[0]->id),
+        // a line taken off: new GoodsLine(..., id: $lineId, remove: true)
+        // a line added: a GoodsLine without an id
+    ],
+    buyerTin: '206322102',
+    startAddress: 'თბილისი, ტესტის 1',
+    endAddress: 'თბილისი, ტესტის 2',
+    transportType: TransportType::Road,
+    driverTin: '01001011111',
+    driverName: 'მძღოლი',
+    carNumber: 'AA123AA',
+    beginDate: $known->beginsAt,          // send back the start rs.ge holds
+    comment: 'R-2026-0007',
+    id: $id,
+    active: true,
+));
+```
+
+The draft is the whole waybill again, not only what changed. Send the begin date back as rs.ge holds it: a draft without one carries the present moment, and what rs.ge does with another start on a correction has not been tried. Checked on rs.ge for an internal waybill carried by road; other types, a waybill that is only saved and one that is already closed have not been tried with `active: true`.
 
 A waybill carried by a carrier company is handed to the carrier at once and never activated by the seller. The carrier puts its driver and car on it and starts the transport, and rs.ge gives the number then:
 
@@ -290,7 +319,7 @@ src/
 |---------|-------------|--------|
 | Cash Register Z-Report Details | `Get_Z_Report_Details` | ✅ Done |
 | Electronic waybills | `save_waybill`, `del_waybill`, `get_waybill`, `get_waybills`, `chek_service_user`, `get_service_users`, lists | ✅ Done, checked against rs.ge |
-| Electronic waybills | `send_waybill`, `close_waybill`, `ref_waybill`, `ref_waybill_vd`, `get_print_pdf`, a waybill handed to a carrier (`STATUS` 8) | ✅ Done, checked against rs.ge |
+| Electronic waybills | `send_waybill`, `close_waybill`, `ref_waybill`, `ref_waybill_vd`, `get_print_pdf`, a waybill handed to a carrier (`STATUS` 8), an activated internal waybill corrected (`STATUS` 1) | ✅ Done, checked against rs.ge |
 | Electronic waybills | `send_waybil_vd`, `close_waybill_vd` | ✅ Done, live check pending |
 | Electronic waybills | `get_name_from_tin` | ✅ Done, checked against rs.ge |
 | Cash Register Z-Report Sum | `Get_Z_Report_Sum` | 🔜 Planned |
@@ -342,7 +371,7 @@ composer test:live
 
 The service user has to be one made on the portal under a test taxpayer (`NAME:TIN`). The two test main users printed in rs.ge's manual are for the portal and for `serviceUsers()`; rs.ge does not accept them as service users (`-100`).
 
-With `RSGE_LIVE_WRITES=1` the suite also saves, activates, hands to a carrier, closes, cancels and deletes its own test waybills, from one test taxpayer to the other. Before anything else it asks rs.ge which taxpayer the service user belongs to, and stops unless that is one of the two test codes.
+With `RSGE_LIVE_WRITES=1` the suite also saves, activates, corrects, hands to a carrier, closes, cancels and deletes its own test waybills, from one test taxpayer to the other. Before anything else it asks rs.ge which taxpayer the service user belongs to, and stops unless that is one of the two test codes.
 
 ---
 

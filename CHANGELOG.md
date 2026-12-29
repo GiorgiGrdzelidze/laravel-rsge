@@ -7,9 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0-beta.5] - 2026-12-29
+
+### Added
+
+- An activated waybill can be corrected: `WaybillDraft::$active` saves a change to a waybill rs.ge already holds (`$id`) with `STATUS` 1, so it stays active. Lines are changed by their ids, taken off with `GoodsLine::$remove`, and added without an id. A draft that is `active` without an id, or `active` and handed to a carrier at once, is refused before anything is sent.
+
 ### Changed
 
 - README: a company's name from `nameFromTin()` comes sometimes with its legal form and sometimes without (seen on rs.ge 2026-11-20); the earlier text said "without".
+
+### Notes from the live service (2026-12-29, rs.ge's test taxpayer, an internal waybill by road)
+
+- `save_waybill` with the id of an active waybill and `STATUS` 1 changes its goods: a quantity raised, a quantity lowered, a line added and a line taken off were each accepted. The waybill kept its number, its status, its activation date and its service user; `FULL_AMOUNT` followed the lines; `CORRECTION_DATE`, empty until then, was filled. `close_waybill` closed it afterwards as any other.
+- The begin date was sent back as rs.ge held it; what rs.ge does with another begin date on a correction was not tried.
 
 ## [1.1.0-beta.4] - 2026-11-20
 

@@ -112,6 +112,47 @@ final class WaybillRequestsTest extends TestCase
     }
 
     #[Test]
+    public function a_change_to_an_activated_waybill_keeps_it_active(): void
+    {
+        $draft = fn (array $over = []): WaybillDraft => new WaybillDraft(...($over + [
+            'type' => WaybillType::Internal,
+            'goods' => [
+                new GoodsLine(name: 'ა', quantity: 6, price: 2, amount: 12, id: 501),
+                new GoodsLine(name: 'ბ', quantity: 1, price: 3, amount: 3, id: 502, remove: true),
+            ],
+            'buyerTin' => '206322102',
+            'startAddress' => 'თბილისი',
+            'endAddress' => 'ბათუმი',
+            'transportType' => TransportType::Road,
+            'id' => 1062469264,
+            'active' => true,
+        ]));
+
+        $xml = $draft()->toXml(1149251);
+        $tags = $this->tags($xml);
+        $this->assertSame(['1062469264', '1', '12'], [$tags['ID'], $tags['STATUS'], $tags['FULL_AMOUNT']]);
+        $this->assertStringContainsString('<ID>501</ID>', $xml);
+        $this->assertStringContainsString('<ID>502</ID>', $xml);
+        // the same change to a waybill that is only saved leaves it saved
+        $this->assertSame('0', $this->tags($draft(['active' => false])->toXml(1))['STATUS']);
+
+        foreach ([['id' => 0], ['id' => -5]] as $unknown) {
+            try {
+                $draft($unknown);
+                $this->fail('a waybill rs.ge does not hold was taken for an active one');
+            } catch (\InvalidArgumentException $e) {
+                $this->assertStringContainsString('give its id', $e->getMessage());
+            }
+        }
+        try {
+            $draft(['transportType' => TransportType::Carrier, 'transporterTin' => '206322102', 'handedToCarrier' => true]);
+            $this->fail('a waybill was both active and handed to a carrier');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('not both', $e->getMessage());
+        }
+    }
+
+    #[Test]
     public function a_waybill_handed_to_a_carrier_is_stored_as_sent_to_it_with_no_driver_and_no_car(): void
     {
         $carrier = fn (array $over = []): WaybillDraft => new WaybillDraft(...($over + [

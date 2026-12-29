@@ -11,7 +11,8 @@ use Rsge\Laravel\Support\WaybillXml;
 use Rsge\Laravel\Support\XmlNode;
 
 /**
- * A waybill to save with save_waybill: a new one (id 0) or a change to a saved one.
+ * A waybill to save with save_waybill: a new one (id 0), a change to a saved one, or a
+ * correction of an activated one (active).
  *
  * rs.ge checks the rest itself and answers with its error codes; only what would make
  * the request meaningless is refused here.
@@ -33,6 +34,7 @@ final class WaybillDraft
      * @param  ?string  $transportText  Required by rs.ge when the transport type is "other".
      * @param  int  $id  0 for a new waybill.
      * @param  bool  $handedToCarrier  Store it as sent to the carrier named by $transporterTin (status 8).
+     * @param  bool  $active  A change to a waybill that is already activated ($id): it stays active (status 1).
      */
     public function __construct(
         public readonly WaybillType $type,
@@ -58,6 +60,7 @@ final class WaybillDraft
         public readonly ?int $parentId = null,
         public readonly int $id = 0,
         public readonly bool $handedToCarrier = false,
+        public readonly bool $active = false,
     ) {
         foreach ($goods as $line) {
             if (! $line instanceof GoodsLine) {
@@ -70,6 +73,12 @@ final class WaybillDraft
         WaybillXml::number($transportCost);
         if ($handedToCarrier) {
             $this->assertFitForACarrier();
+        }
+        if ($active && $id <= 0) {
+            throw new \InvalidArgumentException('Only a waybill rs.ge already holds can be changed as an active one: give its id.');
+        }
+        if ($active && $handedToCarrier) {
+            throw new \InvalidArgumentException('A waybill is changed as an active one or handed to a carrier, not both.');
         }
     }
 
@@ -138,7 +147,11 @@ final class WaybillDraft
             'RECEPTION_INFO' => $this->receptionInfo,
             'RECEIVER_INFO' => $this->receiverInfo,
             'DELIVERY_DATE' => null,
-            'STATUS' => $this->handedToCarrier ? WaybillStatus::SentToTransporter->value : WaybillStatus::Saved->value,
+            'STATUS' => match (true) {
+                $this->handedToCarrier => WaybillStatus::SentToTransporter->value,
+                $this->active => WaybillStatus::Active->value,
+                default => WaybillStatus::Saved->value,
+            },
             'SELER_UN_ID' => $sellerUnId,
             'PAR_ID' => $this->parentId,
             'FULL_AMOUNT' => $this->fullAmount(),
